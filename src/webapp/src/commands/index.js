@@ -83,6 +83,36 @@ const commands = {
     plugin: 'ctrl',
     method: 'list_playlists',
   },
+  spotifySetupStatus: {
+    _package: 'spotify',
+    plugin: 'setup',
+    method: 'get_status',
+  },
+  spotifySetApiKey: {
+    _package: 'spotify',
+    plugin: 'setup',
+    method: 'set_api_key',
+  },
+  spotifyStartLogin: {
+    _package: 'spotify',
+    plugin: 'setup',
+    method: 'start_login',
+  },
+  spotifyFinishLogin: {
+    _package: 'spotify',
+    plugin: 'setup',
+    method: 'finish_login',
+  },
+  spotifyStartPairing: {
+    _package: 'spotify',
+    plugin: 'setup',
+    method: 'start_pairing',
+  },
+  spotifyCancelPairing: {
+    _package: 'spotify',
+    plugin: 'setup',
+    method: 'cancel_pairing',
+  },
   play_album: {
     _package: 'player',
     plugin: 'ctrl',

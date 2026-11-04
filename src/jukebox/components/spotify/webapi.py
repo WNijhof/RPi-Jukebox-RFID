@@ -86,6 +86,28 @@ def exchange_code(client_id: str, code: str, verifier: str, redirect_uri: str = 
     return resp.json()
 
 
+class RedirectError(Exception):
+    """The address Spotify redirected to does not contain a usable login"""
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        #: 'denied', 'state' or 'no_code'
+        self.reason = reason
+
+
+def code_from_redirect(redirected_url: str, state: str) -> str:
+    """Get the authorization code from the address Spotify redirected the browser to"""
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(redirected_url).query)
+    if 'error' in query:
+        raise RedirectError('denied', f"Spotify meldt een fout: {query['error'][0]}")
+    if query.get('state', [''])[0] != state:
+        raise RedirectError('state', "Het adres hoort niet bij deze inlogpoging (state klopt niet). Probeer het opnieuw.")
+    code = query.get('code', [''])[0]
+    if not code:
+        raise RedirectError('no_code', "Geen code gevonden in het adres.")
+    return code
+
+
 def save_token_file(token_file: str, client_id: str, token: dict):
     data = {
         'client_id': client_id,
@@ -125,6 +147,12 @@ class SpotifyWebApi:
         with self._lock:
             self._reload_if_changed()
             return self._refresh_token is not None
+
+    @property
+    def client_id(self) -> Optional[str]:
+        with self._lock:
+            self._reload_if_changed()
+            return self._client_id
 
     def _file_mtime(self) -> Optional[float]:
         try:
@@ -212,6 +240,9 @@ class SpotifyWebApi:
             return None
 
     # Convenience wrappers --------------------------------------------------
+
+    def me(self) -> dict:
+        return self.request('GET', '/me') or {}
 
     def devices(self) -> list:
         return (self.request('GET', '/me/player/devices') or {}).get('devices', [])

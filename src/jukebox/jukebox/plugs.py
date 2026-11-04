@@ -94,6 +94,10 @@ import traceback
 logger = logging.getLogger('jb.plugin')
 logger_call = logging.getLogger('jb.plugin.call')
 
+#: Eigen uitbreiding muziekbox: methods that receive secrets. Their arguments must never reach the log,
+#: because the log files can be read through the web server (/logs)
+SENSITIVE_METHODS = frozenset({'set_api_key', 'finish_login'})
+
 # Do I want to use this?
 PluginType = Callable[..., Any]
 
@@ -692,7 +696,8 @@ def _call(package: str, plugin: str, method: Optional[str] = None, *,
     """
     if logger_call.isEnabledFor(logging.DEBUG):
         m = f".{method}" if method is not None else ''
-        logger_call.debug(f"Calling: {package}.{plugin}{m}(args={args}, kwargs={kwargs})")
+        shown = '(***)' if method in SENSITIVE_METHODS else f"(args={args}, kwargs={kwargs})"
+        logger_call.debug(f"Calling: {package}.{plugin}{m}{shown}")
 
     func, args, kwargs = dereference(package, plugin, method, args=args, kwargs=kwargs)
     if as_thread is True:

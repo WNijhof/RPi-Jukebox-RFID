@@ -267,6 +267,67 @@
         "cancel": "Cancel"
       }
     },
+    "spotify": {
+      "title": "Spotify",
+      "description": "Connect the box to a Spotify account. Do all three steps to change the account.",
+      "account": "Account",
+      "not-connected": "not connected",
+      "speaker": "Speaker {{name}}",
+      "speaker-ok": "available on this account",
+      "speaker-missing": "not available on this account",
+      "speaker-not-running": "The speaker software (Spotify Soloist) is not running. The box tries a new build every day; if this stays, see the log.",
+      "account-problem": {
+        "not_allowed": "Spotify refuses this account. Add it to your app in the Spotify Developer Dashboard under User Management.",
+        "failed": "Spotify could not be reached."
+      },
+      "problem": {
+        "failed": "That did not work. Please try again.",
+        "invalid_key": "This is not a valid API key.",
+        "invalid_client_id": "This is not a valid Client ID.",
+        "pairing": "Wait until the speaker connection is finished.",
+        "restart_failed": "The key was saved, but the speaker did not restart.",
+        "no_login": "Login expired. Press log in again.",
+        "state": "This address does not belong to this login. Press log in again and paste the new address.",
+        "denied": "The login was cancelled at Spotify.",
+        "no_code": "No login code in this address. Copy the full address.",
+        "exchange_failed": "Spotify refused the login. Press log in again.",
+        "network": "Spotify could not be reached.",
+        "not_installed": "Spotify Soloist is not installed on this box.",
+        "no_api_key": "Enter the API key first."
+      },
+      "pair-result": {
+        "ok": "The speaker is now connected.",
+        "failed": "Connecting the speaker failed. The speaker was restarted.",
+        "timeout": "Nobody picked the box in time. The speaker is not connected now: do this step again.",
+        "cancelled": "Cancelled. The speaker is not connected now: do this step again.",
+        "crashed": "The speaker software (Spotify Soloist) stopped right away, so nothing was changed in Spotify. See the log."
+      },
+      "step-key": {
+        "title": "1. Soloist API key",
+        "help": "Spotify requires every user to create their own key (with Premium) at",
+        "set": "A key is saved. You only need to enter it again to replace it.",
+        "not-set": "No key saved yet.",
+        "label": "API key",
+        "save": "Save key"
+      },
+      "step-login": {
+        "title": "2. Log in",
+        "help": "Lets the box tell Spotify what to play. Use the Client ID of your Spotify app. The app needs the Redirect URI http://127.0.0.1:8888/callback.",
+        "client-id": "Client ID",
+        "start": "Log in with Spotify",
+        "open": "Open the Spotify login",
+        "paste-help": "Log in with the account of the box and agree. You then land on an error page: that is expected. Copy the full address from the address bar and paste it here.",
+        "paste": "Address of the error page",
+        "finish": "Connect account"
+      },
+      "step-speaker": {
+        "title": "3. Connect the speaker",
+        "help": "The speaker has its own login, which Spotify only hands over from a Spotify app: on a phone or on a computer (the desktop app, not the web player), on the same Wi-Fi and logged in to the account of the box. This is only needed once per account. Starting this removes the current speaker login, also if you cancel.",
+        "start": "Connect speaker",
+        "waiting": "Open the Spotify app now, tap or click the speaker icon and choose {{name}}. The box does not play music until this is done.",
+        "cancel": "Cancel"
+      }
+    },
     "battery-cycles": {
       "title": "Battery use per charge",
       "description": "Time the box was on and time music played, in hours:minutes.",

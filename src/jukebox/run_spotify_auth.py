@@ -13,7 +13,6 @@ import argparse
 import os
 import secrets
 import sys
-import urllib.parse
 
 import jukebox.plugs
 jukebox.plugs.ALLOW_DIRECT_IMPORTS = True
@@ -46,14 +45,10 @@ def main():
     print("   Kopieer het VOLLEDIGE adres uit de adresbalk en plak het hieronder.\n")
     redirected = input("Adres: ").strip()
 
-    query = urllib.parse.parse_qs(urllib.parse.urlparse(redirected).query)
-    if 'error' in query:
-        sys.exit(f"Spotify meldt een fout: {query['error'][0]}")
-    if query.get('state', [''])[0] != state:
-        sys.exit("Het adres hoort niet bij deze inlogpoging (state klopt niet). Probeer het opnieuw.")
-    code = query.get('code', [''])[0]
-    if not code:
-        sys.exit("Geen code gevonden in het adres.")
+    try:
+        code = webapi.code_from_redirect(redirected, state)
+    except webapi.RedirectError as e:
+        sys.exit(str(e))
 
     token = webapi.exchange_code(client_id, code, verifier, args.redirect_uri)
     os.makedirs(os.path.dirname(args.token_file), exist_ok=True)

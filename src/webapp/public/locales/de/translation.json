@@ -267,6 +267,67 @@
         "cancel": "Abbrechen"
       }
     },
+    "spotify": {
+      "title": "Spotify",
+      "description": "Verbinde die Box mit einem Spotify-Konto. Für einen Kontowechsel alle drei Schritte ausführen.",
+      "account": "Konto",
+      "not-connected": "nicht verbunden",
+      "speaker": "Lautsprecher {{name}}",
+      "speaker-ok": "auf diesem Konto verfügbar",
+      "speaker-missing": "auf diesem Konto nicht verfügbar",
+      "speaker-not-running": "Die Lautsprecher-Software (Spotify Soloist) läuft nicht. Die Box versucht täglich eine neue Version; bleibt das so, sieh ins Protokoll.",
+      "account-problem": {
+        "not_allowed": "Spotify lehnt dieses Konto ab. Füge es im Spotify Developer Dashboard unter User Management zu deiner App hinzu.",
+        "failed": "Spotify ist nicht erreichbar."
+      },
+      "problem": {
+        "failed": "Das hat nicht geklappt. Bitte erneut versuchen.",
+        "invalid_key": "Das ist kein gültiger API-Schlüssel.",
+        "invalid_client_id": "Das ist keine gültige Client ID.",
+        "pairing": "Warte, bis die Lautsprecher-Verbindung abgeschlossen ist.",
+        "restart_failed": "Der Schlüssel wurde gespeichert, aber der Lautsprecher startete nicht neu.",
+        "no_login": "Anmeldung abgelaufen. Bitte erneut anmelden.",
+        "state": "Diese Adresse gehört nicht zu dieser Anmeldung. Bitte erneut anmelden und die neue Adresse einfügen.",
+        "denied": "Die Anmeldung wurde bei Spotify abgebrochen.",
+        "no_code": "Kein Anmeldecode in dieser Adresse. Kopiere die vollständige Adresse.",
+        "exchange_failed": "Spotify hat die Anmeldung abgelehnt. Bitte erneut anmelden.",
+        "network": "Spotify ist nicht erreichbar.",
+        "not_installed": "Spotify Soloist ist auf dieser Box nicht installiert.",
+        "no_api_key": "Gib zuerst den API-Schlüssel ein."
+      },
+      "pair-result": {
+        "ok": "Der Lautsprecher ist jetzt verbunden.",
+        "failed": "Verbinden fehlgeschlagen. Der Lautsprecher wurde neu gestartet.",
+        "timeout": "Die Box wurde nicht rechtzeitig gewählt. Der Lautsprecher ist jetzt nicht verbunden: Wiederhole diesen Schritt.",
+        "cancelled": "Abgebrochen. Der Lautsprecher ist jetzt nicht verbunden: Wiederhole diesen Schritt.",
+        "crashed": "Die Lautsprecher-Software (Spotify Soloist) hat sich sofort beendet, in Spotify wurde nichts geändert. Sieh ins Protokoll."
+      },
+      "step-key": {
+        "title": "1. Soloist-API-Schlüssel",
+        "help": "Spotify verlangt, dass jeder Nutzer einen eigenen Schlüssel (mit Premium) erstellt auf",
+        "set": "Ein Schlüssel ist gespeichert. Gib ihn nur zum Ersetzen erneut ein.",
+        "not-set": "Noch kein Schlüssel gespeichert.",
+        "label": "API-Schlüssel",
+        "save": "Schlüssel speichern"
+      },
+      "step-login": {
+        "title": "2. Anmelden",
+        "help": "Damit sagt die Box Spotify, was gespielt wird. Verwende die Client ID deiner Spotify-App. Die App braucht die Redirect URI http://127.0.0.1:8888/callback.",
+        "client-id": "Client ID",
+        "start": "Mit Spotify anmelden",
+        "open": "Spotify-Anmeldung öffnen",
+        "paste-help": "Melde dich mit dem Konto der Box an und stimme zu. Danach erscheint eine Fehlerseite: Das ist normal. Kopiere die vollständige Adresse aus der Adressleiste und füge sie hier ein.",
+        "paste": "Adresse der Fehlerseite",
+        "finish": "Konto verbinden"
+      },
+      "step-speaker": {
+        "title": "3. Lautsprecher verbinden",
+        "help": "Der Lautsprecher hat eine eigene Anmeldung, die Spotify nur aus einer Spotify-App übergibt: auf dem Telefon oder auf dem Computer (Desktop-App, nicht der Webplayer), im selben WLAN und mit dem Konto der Box angemeldet. Das ist nur einmal pro Konto nötig. Beim Start wird die aktuelle Lautsprecher-Anmeldung entfernt, auch wenn du abbrichst.",
+        "start": "Lautsprecher verbinden",
+        "waiting": "Öffne jetzt die Spotify-App, tippe oder klicke auf das Lautsprecher-Symbol und wähle {{name}}. Bis dahin spielt die Box keine Musik.",
+        "cancel": "Abbrechen"
+      }
+    },
     "battery-cycles": {
       "title": "Akkunutzung pro Ladung",
       "description": "Zeit, in der die Box an war und Musik lief, in Stunden:Minuten.",

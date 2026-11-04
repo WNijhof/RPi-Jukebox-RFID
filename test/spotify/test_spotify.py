@@ -30,12 +30,15 @@ class FakeApi:
         self.is_authorized = True
         self.fail_offset = False
         self.nothing_loaded = False
+        # Like the real Spotify: accept a resume at a track that is not in the playlist, but play nothing
+        self.playlists = {}
+        self.state = None
 
     def devices(self):
         return [{'id': 'phone', 'name': 'Telefoon'}, {'id': 'box', 'name': 'Muziekbox'}]
 
     def playback_state(self):
-        return None
+        return self.state
 
     def play(self, device_id, context_uri=None, uris=None, offset_uri=None, position_ms=0):
         if offset_uri and self.fail_offset:
@@ -43,6 +46,14 @@ class FakeApi:
         if self.nothing_loaded and context_uri is None and uris is None:
             raise SpotifyApiError(403, 'Player command failed: Restriction violated')
         self.calls.append(('play', device_id, context_uri, uris, offset_uri, position_ms))
+        if context_uri:
+            tracks = self.playlists.get(context_uri, [])
+            if offset_uri and offset_uri not in tracks:
+                return  # state unchanged
+            track = offset_uri or (tracks[0] if tracks else None)
+            self.state = {'device': {'name': 'Muziekbox'}, 'context': {'uri': context_uri},
+                          'item': {'uri': track, 'duration_ms': 200000} if track else None,
+                          'is_playing': True, 'progress_ms': position_ms}
 
     def __getattr__(self, name):
         # pause, next, previous, shuffle, ...
@@ -122,6 +133,7 @@ def ctrl(tmp_path):
     cfg.setn('spotify', 'token_file', value=str(tmp_path / 'token.json'))
     with mock.patch.object(jukebox.multitimer, 'GenericEndlessTimerClass'):
         c = spotify.SpotifyCtrl()
+    c._resume = {}
     c.api = FakeApi()
     mpd = FakeMpd()
     c.route_player_controls(mpd)
@@ -171,6 +183,22 @@ def test_card_takes_over_and_routes_controls(ctrl):
     assert mpd.calls == []
 
 
+def test_playlist_starts_again_at_the_end(ctrl):
+    c, _ = ctrl
+    c.play_card('spotify:playlist:p1')
+    assert ('repeat', 'box', 'context') in c.api.calls
+    c.api.calls.clear()
+    c.play_card('spotify:track:t1')  # a single track plays once
+    assert ('repeat', 'box', 'off') in c.api.calls
+
+
+def test_repeat_can_be_switched_off(ctrl):
+    c, _ = ctrl
+    c.default_repeat = 'off'
+    c.play_card('spotify:album:a1')
+    assert ('repeat', 'box', 'off') in c.api.calls
+
+
 def test_local_content_releases_spotify(ctrl):
     c, mpd = ctrl
     c.play_card('spotify:album:xyz')
@@ -188,17 +216,49 @@ def test_track_is_played_as_single_item(ctrl):
     assert c.api.calls[0] == ('play', 'box', None, ['spotify:track:t1'], None, 0)
 
 
-def test_resume_where_left(ctrl):
+@pytest.fixture
+def playlists(ctrl, monkeypatch):
     c, _ = ctrl
+    monkeypatch.setattr(spotify, 'RESUME_CHECK_INTERVAL_SEC', 0)
+    c.api.playlists = {'spotify:playlist:p1': ['spotify:track:a1', 'spotify:track:a7'],
+                       'spotify:playlist:p2': ['spotify:track:b1'],
+                       'spotify:playlist:p3': ['spotify:track:c1']}
+    return c
+
+
+def test_resume_where_left(playlists):
+    c = playlists
     c.play_card('spotify:playlist:p1')
-    c.item = {'uri': 'spotify:track:t7', 'duration_ms': 200000}
-    c.is_playing = False
-    c.progress_ms = 61000
+    c._apply_state({'context': {'uri': 'spotify:playlist:p1'}, 'is_playing': False, 'progress_ms': 61000,
+                    'item': {'uri': 'spotify:track:a7', 'duration_ms': 200000}})
     c.play_card('spotify:playlist:p2')  # saves position of p1
     c.api.calls.clear()
 
     c.play_card('spotify:playlist:p1')
-    assert c.api.calls[0] == ('play', 'box', 'spotify:playlist:p1', None, 'spotify:track:t7', 61000)
+    assert c.api.calls[0] == ('play', 'box', 'spotify:playlist:p1', None, 'spotify:track:a7', 61000)
+    assert len([call for call in c.api.calls if call[0] == 'play']) == 1
+
+
+def test_quick_cards_do_not_save_the_track_of_another_playlist(playlists):
+    """2026-11-04: only one of three playlists played, all had the track of that one saved"""
+    c = playlists
+    c.play_card('spotify:playlist:p1')
+    c._apply_state(c.api.playback_state())  # Spotify reports a1 in p1
+    c.play_card('spotify:playlist:p2')
+    # Next card before Spotify reported p2: the item is still a1 of p1
+    c.play_card('spotify:playlist:p3')
+    assert 'spotify:playlist:p2' not in c._resume
+    assert c._resume['spotify:playlist:p1']['uri'] == 'spotify:track:a1'
+
+
+def test_saved_track_that_spotify_does_not_play_is_forgotten(playlists):
+    c = playlists
+    c._resume['spotify:playlist:p2'] = {'uri': 'spotify:track:a1', 'position_ms': 93000}
+    c.play_card('spotify:playlist:p2')
+    plays = [call for call in c.api.calls if call[0] == 'play']
+    assert plays == [('play', 'box', 'spotify:playlist:p2', None, 'spotify:track:a1', 93000),
+                     ('play', 'box', 'spotify:playlist:p2', None, None, 0)]
+    assert 'spotify:playlist:p2' not in c._resume
 
 
 def test_resume_falls_back_to_start(ctrl):
@@ -207,6 +267,7 @@ def test_resume_falls_back_to_start(ctrl):
     c.api.fail_offset = True
     c.play_card('spotify:playlist:p1')
     assert c.api.calls[0] == ('play', 'box', 'spotify:playlist:p1', None, None, 0)
+    assert 'spotify:playlist:p1' not in c._resume
 
 
 def test_second_swipe_continues_when_paused(ctrl):

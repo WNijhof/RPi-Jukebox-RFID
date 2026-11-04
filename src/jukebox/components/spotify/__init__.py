@@ -21,7 +21,8 @@ Card registration: use the alias ``play_spotify`` with a Spotify link or URI as 
       alias: play_spotify
       args: [https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M, Kinderliedjes]
 
-Setup: run ``installation/components/setup_spotify.sh`` (installs Spotify Soloist and connects the account).
+Setup: run ``installation/components/setup_spotify.sh`` (installs Spotify Soloist), then connect the account
+in the Web App under Settings -> Spotify (see ``setup.py``).
 """
 import functools
 import hashlib
@@ -42,6 +43,7 @@ import jukebox.plugs as plugs
 import jukebox.multitimer as multitimer
 import jukebox.publishing as publishing
 
+from .setup import SpotifySetup
 from .webapi import SpotifyWebApi, SpotifyApiError, SpotifyNotAuthorized
 
 logger = logging.getLogger('jb.spotify')
@@ -51,6 +53,9 @@ cfg = jukebox.cfghandler.get_handler('jukebox')
 CONTEXT_TYPES = ('playlist', 'album', 'artist', 'show', 'audiobook')
 #: URI types that are played as a single item
 ITEM_TYPES = ('track', 'episode')
+#: After resuming at a saved track: how often and how long to wait for Spotify to report it (max ~3 s)
+RESUME_CHECK_TRIES = 5
+RESUME_CHECK_INTERVAL_SEC = 0.6
 
 _LINK_PATTERN = re.compile(
     r'open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?(?:embed/)?'
@@ -78,6 +83,11 @@ class SpotifyCtrl:
         self.default_shuffle = cfg.setndefault('spotify', 'shuffle', value=False)
         #: Continue a playlist/album/audiobook where it was left
         self.default_resume = cfg.setndefault('spotify', 'resume', value=True)
+        #: Repeat for playlists/albums/...: 'context' (start again at the end), 'off' (stop at the end)
+        self.default_repeat = cfg.setndefault('spotify', 'repeat', value='context')
+        if self.default_repeat not in ('context', 'off'):
+            logger.warning(f"spotify.repeat '{self.default_repeat}' unknown, using 'context'")
+            self.default_repeat = 'context'
         #: What to do when the card of the content that is currently loaded is swiped again:
         #: 'play' (continue if paused), 'toggle' (play/pause), 'restart' (from the beginning), 'none'
         self.second_swipe = cfg.setndefault('spotify', 'second_swipe_action', value='play')
@@ -97,6 +107,9 @@ class SpotifyCtrl:
         # Last known playback state (from the Web API)
         self.context_uri: Optional[str] = None
         self.item: Optional[dict] = None
+        # The context Spotify reported together with self.item. Differs from context_uri right after a card
+        # swipe, until Spotify reports the new state: the item then still belongs to the previous card
+        self.item_context: Optional[str] = None
         self.is_playing = False
         self.progress_ms = 0
         self.progress_at = time.monotonic()
@@ -177,6 +190,16 @@ class SpotifyCtrl:
             setattr(player_ctrl, name, wrapper)
         logger.info(f"Player controls routed through Spotify: {', '.join(self._mpd.keys())}")
 
+    def forget_device(self):
+        """The account or speaker changed: the device id and everything known about playback are outdated"""
+        with self._lock:
+            self._device_id = None
+            self.context_uri = None
+            self.item = None
+            self.item_context = None
+            self.is_playing = False
+            self.image_urls = {}
+
     # -----------------------------------------------------------------------
     # Helpers
     # -----------------------------------------------------------------------
@@ -211,16 +234,45 @@ class SpotifyCtrl:
             return {}
 
     def _save_resume_position(self):
-        """Remember the position in the current context, so the card can continue there"""
-        if self.context_uri and self.item and self.context_uri.split(':')[1] in CONTEXT_TYPES:
+        """Remember the position in the current context, so the card can continue there
+
+        Only if Spotify reported the current item in this context. Otherwise a quick second card would store
+        the track of the previous card, which is not in this playlist: Spotify then accepts the resume but plays
+        nothing (2026-11-04: three playlists all had the same track of one of them saved)."""
+        if (self.context_uri and self.item and self.item_context == self.context_uri
+                and self.context_uri.split(':')[1] in CONTEXT_TYPES):
             self._resume[self.context_uri] = {'uri': self.item.get('uri'),
                                               'position_ms': self._elapsed_ms(),
                                               'saved': int(time.time())}
+            self._write_resume()
+
+    def _forget_resume_position(self, uri: str):
+        if self._resume.pop(uri, None) is not None:
+            self._write_resume()
+
+    def _write_resume(self):
+        try:
+            with open(self.resume_file, 'w') as f:
+                json.dump(self._resume, f, indent=1)
+        except OSError as e:
+            logger.error(f"Could not save resume positions: {e}")
+
+    def _resume_took_effect(self, uri: str, offset_uri: str) -> bool:
+        """Spotify accepts a resume at a track that is not in the context, but then does not play it"""
+        for _ in range(RESUME_CHECK_TRIES):
+            time.sleep(RESUME_CHECK_INTERVAL_SEC)
             try:
-                with open(self.resume_file, 'w') as f:
-                    json.dump(self._resume, f, indent=1)
-            except OSError as e:
-                logger.error(f"Could not save resume positions: {e}")
+                state = self.api.playback_state()
+            except (SpotifyApiError, SpotifyNotAuthorized, requests.RequestException) as e:
+                logger.debug(f"Could not check the resume: {e}")
+                continue
+            state = state or {}
+            context = (state.get('context') or {}).get('uri')
+            item_uri = (state.get('item') or {}).get('uri')
+            if context == uri and (state.get('is_playing') or item_uri == offset_uri):
+                self._apply_state(state)
+                return True
+        return False
 
     def _elapsed_ms(self) -> int:
         elapsed = self.progress_ms
@@ -235,10 +287,12 @@ class SpotifyCtrl:
             if not state:
                 self.is_playing = False
                 return
-            self.context_uri = (state.get('context') or {}).get('uri') or self.context_uri
+            reported_context = (state.get('context') or {}).get('uri')
+            self.context_uri = reported_context or self.context_uri
             item = state.get('item')
             if item:
                 self.item = item
+                self.item_context = reported_context
                 images = (item.get('album') or item.get('show') or {}).get('images') or item.get('images') or []
                 if images:
                     self.image_urls[item['uri']] = images[0]['url']
@@ -292,6 +346,51 @@ class SpotifyCtrl:
     # Card action
     # -----------------------------------------------------------------------
 
+    def _handle_second_swipe(self, uri: str) -> bool:
+        """The card of what is playing now. Returns False if the card must start again"""
+        logger.info(f"Second swipe on {uri}: {self.second_swipe}")
+        try:
+            if self.second_swipe == 'toggle':
+                self.toggle()
+            elif self.second_swipe == 'play' and not self.is_playing:
+                self.play()
+            return True
+        except SpotifyApiError as e:
+            if e.status != 403:
+                raise
+            # 'Restriction violated': Spotify has nothing loaded anymore (playback stopped), start the card again
+            logger.info(f"Nothing to continue on Spotify, starting {uri} again")
+            return False
+
+    def _start(self, uri: str, kind: str, offset_uri: Optional[str], position_ms: int):
+        """Start the card, at the saved track if given and possible, otherwise from the beginning"""
+        context_uri = uri if kind in CONTEXT_TYPES else None
+        uris = [uri] if kind in ITEM_TYPES else None
+        try:
+            self._call(self.api.play, context_uri=context_uri, uris=uris,
+                       offset_uri=offset_uri, position_ms=position_ms)
+            if offset_uri and not self._resume_took_effect(uri, offset_uri):
+                raise SpotifyApiError(404, 'Spotify did not start the saved track')
+        except SpotifyApiError as e:
+            if not offset_uri:
+                raise
+            # The saved track is probably no longer in this playlist: start from the beginning
+            logger.info(f"Resume not possible ({e}), starting from the beginning")
+            self._forget_resume_position(uri)
+            self._call(self.api.play, context_uri=context_uri, uris=uris)
+
+    def _set_play_mode(self, shuffle: bool, repeat: str):
+        """Every card sets these, otherwise Spotify keeps what the previous card or the Spotify app set"""
+        try:
+            self._call(self.api.shuffle, shuffle)
+        except SpotifyApiError as e:
+            logger.warning(f"Could not set shuffle: {e}")
+        try:
+            self._call(self.api.repeat, repeat)
+            self.repeat_state = repeat
+        except SpotifyApiError as e:
+            logger.warning(f"Could not set repeat: {e}")
+
     @plugs.tag
     def play_card(self, uri: str, name: Optional[str] = None,
                   shuffle: Optional[bool] = None, resume: Optional[bool] = None):
@@ -308,18 +407,8 @@ class SpotifyCtrl:
         resume = self.default_resume if resume is None else bool(resume)
 
         if self._active and uri == self.context_uri and self.second_swipe != 'restart':
-            logger.info(f"Second swipe on {uri}: {self.second_swipe}")
-            try:
-                if self.second_swipe == 'toggle':
-                    return self.toggle()
-                if self.second_swipe == 'play' and not self.is_playing:
-                    return self.play()
+            if self._handle_second_swipe(uri):
                 return
-            except SpotifyApiError as e:
-                if e.status != 403:
-                    raise
-                # 'Restriction violated': Spotify has nothing loaded anymore (playback stopped), start the card again
-                logger.info(f"Nothing to continue on Spotify, starting {uri} again")
 
         self._save_resume_position()
         self._take_over()
@@ -330,24 +419,11 @@ class SpotifyCtrl:
             offset_uri, position_ms = saved.get('uri'), saved.get('position_ms', 0)
 
         logger.info(f"Spotify: play {name or uri} (shuffle={shuffle}, resume={'yes' if offset_uri else 'no'})")
-        context_uri = uri if kind in CONTEXT_TYPES else None
-        uris = [uri] if kind in ITEM_TYPES else None
-        try:
-            self._call(self.api.play, context_uri=context_uri, uris=uris,
-                       offset_uri=offset_uri, position_ms=position_ms)
-        except SpotifyApiError as e:
-            if not offset_uri:
-                raise
-            # The saved track is probably no longer in this playlist: start from the beginning
-            logger.info(f"Resume not possible ({e}), starting from the beginning")
-            self._call(self.api.play, context_uri=context_uri, uris=uris)
+        self._start(uri, kind, offset_uri, position_ms)
         with self._lock:
             self.context_uri = uri
             self.is_playing = True
-        try:
-            self._call(self.api.shuffle, shuffle)
-        except SpotifyApiError as e:
-            logger.warning(f"Could not set shuffle: {e}")
+        self._set_play_mode(shuffle, self.default_repeat if kind in CONTEXT_TYPES else 'off')
         # Make the next status tick fetch the new state right away
         self._last_poll = 0.0
 
@@ -517,15 +593,19 @@ class SpotifyCtrl:
 
 
 spotify_ctrl: SpotifyCtrl
+spotify_setup: SpotifySetup
 
 
 @plugs.initialize
 def initialize():
-    global spotify_ctrl
+    global spotify_ctrl, spotify_setup
     spotify_ctrl = SpotifyCtrl()
+    spotify_setup = SpotifySetup(spotify_ctrl)
     plugs.register(spotify_ctrl, name='ctrl')
+    # The class lives in a submodule, so the package cannot be derived from it
+    plugs.register(spotify_setup, name='setup', package='spotify')
     if not spotify_ctrl.api.is_authorized:
-        logger.warning("Spotify is not authorized yet. Run installation/components/setup_spotify.sh auth")
+        logger.warning("Spotify is not authorized yet. Connect the account in the Web App: Settings -> Spotify")
 
 
 @plugs.finalize
@@ -541,5 +621,6 @@ def finalize():
 
 @plugs.atexit
 def atexit(**ignored_kwargs):
-    global spotify_ctrl
+    global spotify_ctrl, spotify_setup
+    spotify_setup.exit()
     return spotify_ctrl.exit()

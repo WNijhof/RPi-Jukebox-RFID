@@ -14,6 +14,13 @@ _run_set_raspi_config() {
   # power management of wifi: switch off to avoid disconnecting
   log "  Disable Wifi power management to avoid disconnecting"
   sudo iwconfig wlan0 power off
+  # Eigen uitbreiding muziekbox: iwconfig only lasts until the next boot. With NetworkManager
+  # (Bookworm and later) power save stays on after a reboot, which makes the Web App slow and
+  # drops its connection now and then
+  if [ -d /etc/NetworkManager/conf.d ]; then
+    printf '[connection]\n# 2 = disable (Eigen uitbreiding muziekbox: Web App stays fast and connected)\nwifi.powersave = 2\n' \
+      | sudo tee /etc/NetworkManager/conf.d/muziekbox-wifi-powersave.conf > /dev/null
+  fi
 
   # On-board audio
   if [ "$DISABLE_ONBOARD_AUDIO" == true ]; then

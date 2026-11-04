@@ -135,6 +135,8 @@ spotify:
   shuffle: false
   # Continue a playlist/album/audiobook where it was left
   resume: true
+  # At the end of a playlist/album: context (start again from the first track) | off (stop)
+  repeat: context
   # Same card again while its content is loaded: play (continue if paused) | toggle | restart | none
   second_swipe_action: play
   poll_interval_active_sec: 2

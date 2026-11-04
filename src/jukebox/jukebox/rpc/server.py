@@ -56,6 +56,13 @@ logger = logging.getLogger('jb.rpc.server')
 cfg = jukebox.cfghandler.get_handler('jukebox')
 
 
+def _loggable(client_request: dict) -> dict:
+    """Leave the arguments of calls with secrets out of the log"""
+    if client_request.get('method') in plugs.SENSITIVE_METHODS:
+        return {**client_request, 'args': '***', 'kwargs': '***'}
+    return client_request
+
+
 class RpcServer:
     """The RPC Server Class"""
     def __init__(self, context=None):
@@ -108,7 +115,7 @@ class RpcServer:
 
             client_request = json.loads(message)
 
-            logger.debug(f"Request: {client_request}")
+            logger.debug(f"Request: {_loggable(client_request)}")
             error = None
             result = None
 
@@ -131,7 +138,7 @@ class RpcServer:
 
             request_id = client_request.pop('id', None)
             if error is not None:
-                logger.error(f"Request {client_request} got error: {error}")
+                logger.error(f"Request {_loggable(client_request)} got error: {error}")
                 response = {'error': {'code': -1, 'message': error}}
                 if request_id is not None:
                     response['id'] = request_id

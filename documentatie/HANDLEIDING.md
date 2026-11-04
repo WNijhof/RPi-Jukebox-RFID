@@ -318,7 +318,9 @@ Volg de log met tail -f ~/RPi-Jukebox-RFID/shared/logs/app.log, of open http://m
 4. Heb je de app met een ander account gemaakt? Voeg het box-account toe onder User Management.
 5. Maak op dezelfde site een Soloist API-sleutel aan (Spotify Soloist API Key). Hiervoor is een Premium-account nodig. Houd de sleutel geheim.
 
-### 9.3 Koppelen op de box
+Bouw je de box voor iemand anders, laat diegene deze stappen dan zelf doen met het eigen account. Spotify eist dat iedere Soloist-gebruiker een eigen sleutel aanmaakt en een app in Development Mode heeft maximaal vijf gebruikers, dus zet jouw sleutel en Client ID niet op de box van een ander.
+
+### 9.3 Spotify installeren (eenmalig)
 
 ```
 cd ~/RPi-Jukebox-RFID/installation/components
@@ -326,7 +328,17 @@ cd ~/RPi-Jukebox-RFID/installation/components
 systemctl --user restart jukebox-daemon
 ```
 
-Het script installeert de Spotify-luidspreker (Spotify Soloist, de officiële luidspreker-software van Spotify) en vraagt om de API-sleutel. Je ziet niets tijdens het plakken; de sleutel komt in een bestand dat alleen de box kan lezen. Soloist werkt zichzelf dagelijks bij, want elke versie werkt maar 90 dagen. Daarna vraagt het script je om in de Spotify-app op je telefoon, ingelogd als het box-account, eenmalig de luidspreker Muziekbox te kiezen. Daarna plak je de Client ID, log je in via de link en plak je het adres van de foutpagina van 127.0.0.1 terug. Die foutpagina is de bedoeling.
+Het script installeert de Spotify-luidspreker (Spotify Soloist, de officiële luidspreker-software van Spotify). Soloist werkt zichzelf dagelijks bij, want elke versie werkt maar 90 dagen.
+
+### 9.3a Account koppelen of wisselen
+
+Dit gaat op de webpagina: Settings → Spotify. Bovenaan zie je welk account gekoppeld is. De box heeft twee inlogs, de aansturing (stap 2) en de luidspreker (stap 3). Doe bij een accountwissel dus beide.
+
+1. Plak de API-sleutel en sla op. De sleutel komt in een bestand dat alleen de box kan lezen en is daarna niet meer zichtbaar.
+2. Vul de Client ID in, log in via de link met het account van de box en plak het adres van de foutpagina van 127.0.0.1 terug. Die foutpagina is de bedoeling.
+3. Open op je telefoon de Spotify-app, ingelogd als het box-account en op dezelfde wifi. Klik op de webpagina op Connect speaker en kies daarna in de app de luidspreker Muziekbox. Je hebt daar 5 minuten voor; zolang speelt de box geen muziek. De oude luidspreker-inlog verdwijnt zodra je start, ook als je afbreekt: doe deze stap dan opnieuw.
+
+Als het klopt, staat bij het account de goede naam en is de luidspreker beschikbaar. Meldt de pagina dat Spotify het account weigert, voeg het dan toe onder User Management (9.2, stap 4).
 
 ### 9.4 Kaart koppelen
 
@@ -359,9 +371,9 @@ Open http://muziekbox.local → Cards → nieuwe kaart → houd de kaart tegen d
 | Knop reageert dubbel | Voeg bounce_time: 0.1 toe bij die knop in gpio.yaml |
 | Paperclip zet de box niet aan | Het stiftje raakt de PiSugar-knop niet: pas PUSH_DX, PUSH_Z, PUSH_OUT of PUSH_GAP aan in behuizing.py en print alleen het stiftje (of de onderbak) opnieuw |
 | Box gaat te snel of nooit vanzelf uit | Pas timers → idle_shutdown → timeout_sec aan in jukebox.yaml |
-| Spotify: device not found | Draait Soloist? systemctl --user status soloist. Kies de box nog eens als luidspreker in de Spotify-app |
+| Spotify: device not found | Draait Soloist? systemctl --user status soloist. Doe stap 3 van 9.3a opnieuw |
 | Spotify werkt opeens niet meer | De Soloist-versie is verlopen. ./setup_spotify.sh update haalt een nieuwe op |
-| Spotify is not authorized | ./setup_spotify.sh auth opnieuw uitvoeren |
+| Spotify is not authorized | Doe stap 2 van 9.3a opnieuw |
 | Update komt niet door | shared/logs/update.log (ook via http://muziekbox.local/logs) laat zien waarom. De box moet aanstaan, mag geen muziek spelen en de webpagina van die commit moet klaar zijn op GitHub |
 | Geen batterijniveau | Draait pisugar-server? Staat I2C aan? |
 | Box start steeds opnieuw op | Accu leeg of lader te zwak: gebruik de 3 A-lader |
