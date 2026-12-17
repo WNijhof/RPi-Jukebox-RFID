@@ -351,6 +351,9 @@ Open http://muziekbox.local → Cards → nieuwe kaart → houd de kaart tegen d
 | Andere kaart | De positie van de vorige wordt onthouden, de nieuwe start |
 | Knoppen | Bedienen Spotify; het volume blijft onder het maximum |
 | Muziek naar je telefoon halen | De box laat Spotify los |
+| Voorluisteren op laptop of telefoon met het box-account | Spotify speelt per account op één apparaat, dus de box valt even weg. Na een paar seconden zet de box zijn luidspreker zelf weer aan. De volgende kaart werkt gewoon, al kan hij een paar seconden langer duren |
+
+Nummers aan een playlist toevoegen kan altijd, ook als de box speelt. Wil je voorluisteren zonder de box te storen, kies dan in de Spotify-app de luidspreker Muziekbox of luister voor met een ander account.
 
 ## 10. Accu en veiligheid
 
@@ -371,7 +374,7 @@ Open http://muziekbox.local → Cards → nieuwe kaart → houd de kaart tegen d
 | Knop reageert dubbel | Voeg bounce_time: 0.1 toe bij die knop in gpio.yaml |
 | Paperclip zet de box niet aan | Het stiftje raakt de PiSugar-knop niet: pas PUSH_DX, PUSH_Z, PUSH_OUT of PUSH_GAP aan in behuizing.py en print alleen het stiftje (of de onderbak) opnieuw |
 | Box gaat te snel of nooit vanzelf uit | Pas timers → idle_shutdown → timeout_sec aan in jukebox.yaml |
-| Spotify: device not found | Draait Soloist? systemctl --user status soloist. Doe stap 3 van 9.3a opnieuw |
+| Spotify: device not found | De box herstart Soloist dan zelf (hooguit één keer per minuut). Blijft het, kijk dan of Soloist draait: systemctl --user status soloist. Staat daar login failed, doe dan stap 3 van 9.3a opnieuw |
 | Spotify werkt opeens niet meer | De Soloist-versie is verlopen. ./setup_spotify.sh update haalt een nieuwe op |
 | Spotify is not authorized | Doe stap 2 van 9.3a opnieuw |
 | Update komt niet door | shared/logs/update.log (ook via http://muziekbox.local/logs) laat zien waarom. De box moet aanstaan, mag geen muziek spelen en de webpagina van die commit moet klaar zijn op GitHub |

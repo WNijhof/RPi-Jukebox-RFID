@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -43,7 +44,7 @@ import jukebox.plugs as plugs
 import jukebox.multitimer as multitimer
 import jukebox.publishing as publishing
 
-from .setup import SpotifySetup
+from .setup import SpotifySetup, SOLOIST_SERVICE, _systemctl
 from .webapi import SpotifyWebApi, SpotifyApiError, SpotifyNotAuthorized
 
 logger = logging.getLogger('jb.spotify')
@@ -56,6 +57,15 @@ ITEM_TYPES = ('track', 'episode')
 #: After resuming at a saved track: how often and how long to wait for Spotify to report it (max ~3 s)
 RESUME_CHECK_TRIES = 5
 RESUME_CHECK_INTERVAL_SEC = 0.6
+#: Soloist can lose its Spotify Connect session without noticing, e.g. when another device of the account
+#: starts playing (2026-12-17: preview on the laptop). It keeps running, but the box is gone from the account
+#: until Soloist restarts. The box restarts it itself, at most once per this interval
+SPEAKER_RESTART_MIN_INTERVAL_SEC = 60
+#: After a restart: how long and how often to look for the speaker before giving up (login takes ~1-2 s)
+SPEAKER_WAIT_SEC = 20
+SPEAKER_WAIT_INTERVAL_SEC = 1.0
+#: After playback moved to another device: when to check that the box is still visible in the account
+SPEAKER_CHECK_DELAY_SEC = 15
 
 _LINK_PATTERN = re.compile(
     r'open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?(?:embed/)?'
@@ -103,6 +113,11 @@ class SpotifyCtrl:
         self._active = False
         self._lost_count = 0
         self._last_poll = 0.0
+        self._last_speaker_restart = float('-inf')
+        #: monotonic time at which the status tick checks that the speaker is still visible, None: no check
+        self._speaker_check_at: Optional[float] = None
+        #: Set by initialize(): True while the Web App pairs Soloist (the speaker must not be restarted then)
+        self.is_pairing = lambda: False
         self._resume = self._load_resume()
         # Last known playback state (from the Web API)
         self.context_uri: Optional[str] = None
@@ -204,18 +219,73 @@ class SpotifyCtrl:
     # Helpers
     # -----------------------------------------------------------------------
 
+    def _find_device(self) -> tuple:
+        """(id of this box's speaker or None, all devices of the account)"""
+        devices = self.api.devices()
+        match = [d for d in devices if d.get('name', '').lower() == self.device_name.lower()]
+        return (match[0]['id'] if match else None), devices
+
+    def _restart_speaker(self) -> bool:
+        """Restart Soloist, so it logs in again and the box is back in the account. False if not done"""
+        if self.is_pairing():
+            return False
+        with self._lock:
+            now = time.monotonic()
+            if now - self._last_speaker_restart < SPEAKER_RESTART_MIN_INTERVAL_SEC:
+                return False
+            self._last_speaker_restart = now
+        logger.warning(f"Spotify Connect device '{self.device_name}' is gone from the account, "
+                       f"restarting {SOLOIST_SERVICE}")
+        try:
+            ret = _systemctl('restart', SOLOIST_SERVICE)
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.error(f"Could not restart {SOLOIST_SERVICE}: {e}")
+            return False
+        if ret.returncode != 0:
+            logger.error(f"Could not restart {SOLOIST_SERVICE}: {ret.stderr.strip()}")
+            return False
+        return True
+
+    def _wait_for_device(self) -> tuple:
+        deadline = time.monotonic() + SPEAKER_WAIT_SEC
+        while True:
+            time.sleep(SPEAKER_WAIT_INTERVAL_SEC)
+            try:
+                device_id, devices = self._find_device()
+            except (SpotifyApiError, SpotifyNotAuthorized, requests.RequestException) as e:
+                logger.debug(f"Looking for the speaker failed: {e}")
+                device_id, devices = None, []
+            if device_id is not None or time.monotonic() >= deadline:
+                return device_id, devices
+
     def _get_device_id(self, refresh: bool = False) -> str:
         with self._lock:
-            if self._device_id is None or refresh:
-                devices = self.api.devices()
-                match = [d for d in devices if d.get('name', '').lower() == self.device_name.lower()]
-                if not match:
-                    names = ', '.join(d.get('name', '?') for d in devices) or 'none'
-                    raise SpotifyApiError(404, f"Spotify Connect device '{self.device_name}' not found "
-                                               f"(available: {names}). Is soloist.service running?")
-                self._device_id = match[0]['id']
-                logger.debug(f"Spotify device '{self.device_name}' has id {self._device_id}")
-            return self._device_id
+            if self._device_id is not None and not refresh:
+                return self._device_id
+        # Without the lock: a restart of the speaker takes seconds, the Web App must not wait for it
+        device_id, devices = self._find_device()
+        if device_id is None and self._restart_speaker():
+            device_id, devices = self._wait_for_device()
+            if device_id is not None:
+                logger.info(f"Spotify Connect device '{self.device_name}' is back after the restart")
+        if device_id is None:
+            names = ', '.join(d.get('name', '?') for d in devices) or 'none'
+            raise SpotifyApiError(404, f"Spotify Connect device '{self.device_name}' not found "
+                                       f"(available: {names}). Is {SOLOIST_SERVICE} running?")
+        with self._lock:
+            self._device_id = device_id
+        logger.debug(f"Spotify device '{self.device_name}' has id {device_id}")
+        return device_id
+
+    def _check_speaker_visible(self):
+        """Restart the speaker if the box is gone from the account (status tick, after playback moved away)"""
+        try:
+            device_id, _ = self._find_device()
+        except (SpotifyApiError, SpotifyNotAuthorized, requests.RequestException) as e:
+            logger.debug(f"Speaker check failed: {e}")
+            return
+        if device_id is None:
+            self._restart_speaker()
 
     def _call(self, func, *args, **kwargs):
         """Call a device-bound API function, re-resolving the device once if it went away"""
@@ -332,8 +402,13 @@ class SpotifyCtrl:
                     self.is_playing = False
                     self._active = False
                     components.player.set_external_source_active(False)
+                    # Soloist may have lost its session: check a bit later, so the box stays visible in the app
+                    self._speaker_check_at = time.monotonic() + SPEAKER_CHECK_DELAY_SEC
             else:
                 self._lost_count = 0
+        if self._speaker_check_at is not None and time.monotonic() >= self._speaker_check_at:
+            self._speaker_check_at = None
+            self._check_speaker_visible()
         if self._active:
             publishing.get_publisher().send('playerstatus', self.playerstatus())
 
@@ -601,6 +676,7 @@ def initialize():
     global spotify_ctrl, spotify_setup
     spotify_ctrl = SpotifyCtrl()
     spotify_setup = SpotifySetup(spotify_ctrl)
+    spotify_ctrl.is_pairing = lambda: spotify_setup.is_pairing
     plugs.register(spotify_ctrl, name='ctrl')
     # The class lives in a submodule, so the package cannot be derived from it
     plugs.register(spotify_setup, name='setup', package='spotify')

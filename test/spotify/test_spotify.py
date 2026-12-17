@@ -319,6 +319,67 @@ def test_playerstatus_has_mpd_format(ctrl):
     assert status['duration'] == '90.000'
 
 
+@pytest.fixture
+def lost_speaker(ctrl, monkeypatch):
+    """Soloist lost its session: the box is gone from the account until soloist.service restarts"""
+    c, mpd = ctrl
+    speaker = {'visible': False}
+    c.api.devices = lambda: ([{'id': 'box', 'name': 'Muziekbox'}] if speaker['visible']
+                             else [{'id': 'laptop', 'name': 'Web Player (Chrome)'}])
+    systemctl = []
+
+    def fake_systemctl(*args):
+        systemctl.append(args)
+        if args[0] == 'restart':
+            speaker['visible'] = True
+        return mock.Mock(returncode=0, stderr='')
+    monkeypatch.setattr(spotify, '_systemctl', fake_systemctl)
+    monkeypatch.setattr(spotify, 'SPEAKER_WAIT_INTERVAL_SEC', 0)
+    return c, speaker, systemctl
+
+
+def test_card_restarts_a_lost_speaker(lost_speaker):
+    c, _, systemctl = lost_speaker
+    c.play_card('spotify:playlist:p1')
+    assert systemctl == [('restart', 'soloist.service')]
+    assert c.api.calls[0] == ('play', 'box', 'spotify:playlist:p1', None, None, 0)
+
+
+def test_speaker_is_restarted_at_most_once_a_minute(lost_speaker):
+    c, speaker, systemctl = lost_speaker
+    c.play_card('spotify:playlist:p1')
+    speaker['visible'] = False
+    c._device_id = None
+    with pytest.raises(SpotifyApiError, match='not found'):
+        c.play_card('spotify:playlist:p2')
+    assert len(systemctl) == 1
+
+
+def test_speaker_is_not_restarted_while_pairing(lost_speaker):
+    c, _, systemctl = lost_speaker
+    c.is_pairing = lambda: True
+    with pytest.raises(SpotifyApiError, match='not found'):
+        c.play_card('spotify:playlist:p1')
+    assert systemctl == []
+
+
+def test_speaker_comes_back_after_playback_moved_away(lost_speaker, monkeypatch):
+    c, speaker, systemctl = lost_speaker
+    speaker['visible'] = True
+    c.play_card('spotify:playlist:p1')
+    # The laptop starts playing; Soloist loses its session
+    speaker['visible'] = False
+    c.api.state = {'device': {'name': 'Web Player (Chrome)'}, 'is_playing': True}
+    monkeypatch.setattr(spotify, 'SPEAKER_CHECK_DELAY_SEC', 0)
+    for _ in range(2):
+        c._last_poll = 0.0
+        c._status_tick()
+    assert not c.is_active
+    c._status_tick()
+    assert systemctl == [('restart', 'soloist.service')]
+    assert speaker['visible']
+
+
 def test_token_file_changed_on_disk_is_reloaded(tmp_path):
     from components.spotify import webapi
     token_file = str(tmp_path / 'token.json')

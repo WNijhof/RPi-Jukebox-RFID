@@ -7,6 +7,11 @@ Wants=network-online.target
 [Service]
 # The API key lives outside the unit, readable for this user only (see setup_spotify.sh)
 EnvironmentFile=%h/.config/soloist/soloist.env
+# The box has no clock battery: after a long time off its clock is weeks behind until NTP has synced.
+# Soloist then fails to log in and does not retry (2026-12-17). A user service cannot wait for the system's
+# time-sync.target, so wait for the sync here, at most 2 minutes ($$ is a literal $ for the shell)
+ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ "$$(timedatectl show -p NTPSynchronized --value)" = yes ] && exit 0; sleep 2; done; echo "Clock not synchronized, starting anyway"'
+TimeoutStartSec=180
 # --initial-volume 100: the Jukebox volume (and its max volume) applies on the sound output,
 # the Spotify app can only turn the box down from there
 # --cache-size: keep the SD card from filling up
