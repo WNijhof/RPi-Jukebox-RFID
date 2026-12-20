@@ -549,7 +549,8 @@ class PulseVolumeControl:
 
     @plugin.tag
     def set_soft_max_volume(self, max_volume: int):
-        """Limit the maximum volume to max_volume for the currently active output"""
+        """Limit the maximum volume to max_volume for the currently active output.
+        Saved right away, as the box may lose power before a clean shutdown"""
         logger.debug(f"Set Max Volume = {max_volume}")
         if not 0 <= max_volume <= 100:
             logger.warning(f"set_max_volume: volume out-of-range: {max_volume}")
@@ -560,6 +561,7 @@ class PulseVolumeControl:
             if max_volume < current_volume:
                 self._set_volume(pulse, max_volume)
         cfg.setn('pulse', 'soft_max_volume', value=max_volume)
+        cfg.save(only_if_changed=True)
 
     @plugin.tag
     def get_soft_max_volume(self):

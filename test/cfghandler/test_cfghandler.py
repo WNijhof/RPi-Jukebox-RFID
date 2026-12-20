@@ -99,3 +99,19 @@ if __name__ == '__main__':
     test_contains()
     test_lock()
     test_context()
+
+
+def test_save_replaces_file(tmp_path):
+    filename = str(tmp_path / 'test.yaml')
+    with open(filename, 'w') as stream:
+        stream.write('old: 1\n')
+    cfg = cfghandler.ConfigHandler('test_save_replaces_file')
+    cfghandler.load_yaml(cfg, filename)
+    cfg.setn('pulse', 'soft_max_volume', value=60)
+    cfg.save(only_if_changed=True)
+
+    reloaded = cfghandler.ConfigHandler('test_save_replaces_file_reloaded')
+    cfghandler.load_yaml(reloaded, filename)
+    assert reloaded.getn('pulse', 'soft_max_volume') == 60
+    assert reloaded.getn('old') == 1
+    assert os.listdir(tmp_path) == ['test.yaml']

@@ -16,6 +16,7 @@ Handlers are identified by their name (in the above example *global*)
 The function :func:`get_handler` is the main entry point to obtain a new or existing handler.
 """
 import copy
+import os
 import sys
 import threading
 import logging
@@ -342,8 +343,14 @@ def write_yaml(cfg: ConfigHandler, filename: str, only_if_changed: bool = False,
             if filename is sys.stdout:
                 yaml.dump(cfg._data, sys.stdout, *args, **kwargs)
             else:
-                with open(filename, 'wt') as stream:
+                # Write to a temporary file first: the box may lose power while writing,
+                # which must not leave a truncated config behind
+                tmp_file = f'{filename}.tmp'
+                with open(tmp_file, 'wt') as stream:
                     yaml.dump(cfg._data, stream, *args, **kwargs)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp_file, filename)
         else:
             logger.info(f"({cfg.name}) "
                         f"Not writing to file as data has unchanged status set (use only_if_changed=False to override)")
